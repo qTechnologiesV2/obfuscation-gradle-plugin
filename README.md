@@ -18,7 +18,7 @@ Add the plugin repository to your `settings.gradle` (Groovy) or `settings.gradle
 pluginManagement {
     repositories {
         gradlePluginPortal()
-        maven("https://nexus.mdma.dev/repository/maven-releases")
+        maven("https://nexus.qtechnologies.dev/repository/maven-releases")
     }
 }
 ```
@@ -28,7 +28,7 @@ pluginManagement {
 pluginManagement {
     repositories {
         gradlePluginPortal()
-        maven { url 'https://nexus.mdma.dev/repository/maven-releases' }
+        maven { url 'https://nexus.qtechnologies.dev/repository/maven-releases' }
     }
 }
 ```

@@ -161,7 +161,7 @@ class QProtect : Plugin<Project> {
     private fun addAnnotationDependency(project: Project, version: String) {
         project.logger.info("Adding qProtect API dependency... version: $version")
         project.repositories.maven {
-            url = project.uri("https://nexus.mdma.dev/repository/maven-public/")
+            url = project.uri("https://nexus.qtechnologies.dev/repository/maven-public/")
         }
         project.dependencies.add(
             "compileOnly",

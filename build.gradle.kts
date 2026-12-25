@@ -36,7 +36,7 @@ publishing {
     repositories {
         maven {
             name = "qTechnologiesRepo"
-            url = uri("https://nexus.mdma.dev/repository/maven-releases")
+            url = uri("https://nexus.qtechnologies.dev/repository/maven-releases")
             credentials {
                 username = findProperty("repo.user") as String? ?: System.getenv("REPO_USER")
                 password = findProperty("repo.password") as String? ?: System.getenv("REPO_PASSWORD")
