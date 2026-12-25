@@ -69,8 +69,9 @@ qprotect {
     // Required: Path to the qProtect JAR file (defaults to ~/qprotect.jar)
     qprotectJarPath.set("tools/qprotect.jar")
 
-    // Required: Path to the qProtect configuration file
-    configPath.set("${project.rootDir}/obf-settings.toml")
+    // Required: Path to the qProtect JSON configuration file
+    // (legacy .toml path is auto-converted on first run, see below)
+    configPath.set("${project.rootDir}/obf-settings.json")
 
     // Optional: Package relocations (useful for resolving conflicts)
     relocations.set(mapOf(
@@ -95,7 +96,7 @@ qprotect {
     jarPath = 'build/libs/myapp.jar'
     outputJarPath = 'build/libs/myapp-obfuscated.jar'
     qprotectJarPath = 'tools/qprotect.jar'
-    configPath = "${project.rootDir}/obf-settings.toml"
+    configPath = "${project.rootDir}/obf-settings.json"
 
     relocations = [
             'org.bson': 'com.myapp.shaded.bson',
@@ -110,12 +111,29 @@ qprotect {
 
 ## Configuration File
 
-```toml
-# Important: Set the libraries path for dependency resolution
-libraries = [
-    "${dependenciesPath}"
-]
-```
+Newer qProtect versions use JSON configuration files. The plugin expands the
+`${dependenciesPath}` placeholder in the config before obfuscation, same as
+with legacy TOML configs.
+
+### Legacy TOML auto-migration
+
+If `configPath` ends in `.toml`, the first `obfuscate` (or
+`qprotectCopyConfig`) run converts it automatically:
+
+1. Runs `java -jar <qprotectJarPath> --convert-config <name>.toml --config-output <name>.json`
+   (same file name, `.json` extension, same directory).
+2. Rewrites the matching `configPath` value in your `build.gradle` /
+   `build.gradle.kts` to the new `.json` path.
+3. Deletes the old `.toml` file.
+
+If no matching `configPath` line is found in the build file, the build fails
+and the `.toml` file is kept — update `configPath` to the `.json` file
+manually, then delete the `.toml`.
+
+If `configPath` already points to a `.json` file,
+`java -jar <qprotectJarPath> --update-config <file>` runs in place on every
+`obfuscate`/`qprotectCopyConfig` run, before the config is copied/expanded.
+No build file rewrite happens in this case.
 
 ## Usage
 
@@ -152,6 +170,7 @@ tasks.named('build') {
 | `obfuscate`              | Main task: runs full obfuscation process         |
 | `qprotectCopyLibraries`  | Copies and relocates library dependencies        |
 | `qprotectCopyConfig`     | Copies and expands obfuscation configuration     |
+| `qprotectConvertConfig`  | TOML → JSON config migration (`.toml` only), or `--update-config` on existing JSON config (registered when `configPath` ends in `.toml` or `.json`) |
 | `qprotectClean`          | Cleans qProtect temporary files                  |
 
 ## Configuration Options
@@ -161,7 +180,7 @@ tasks.named('build') {
 | `jarPath`                    | `String`              | Yes      | -                                    | Path to the input JAR file to obfuscate              |
 | `outputJarPath`              | `String`              | Yes      | -                                    | Path where the obfuscated JAR will be saved          |
 | `qprotectJarPath`            | `String`              | No       | `~/qprotect.jar`                     | Path to the qProtect executable JAR                  |
-| `configPath`                 | `String`              | Yes      | -                                    | Path to the qProtect TOML configuration file         |
+| `configPath`                 | `String`              | Yes      | -                                    | Path to the qProtect JSON configuration file (legacy `.toml` auto-converted on first run) |
 | `forcedAnnotationsVersion`   | `String`              | No       | ``                                   | Forced version for qProtect annotations dependency   |
 | `annotationsVersionFallback` | `String`              | No       | `2.0.0-beta7`                        | Fallback version for qProtect annotations dependency |
 | `relocations`                | `Map<String, String>` | No       | `emptyMap()`                         | Package relocation mappings to resolve conflicts     |

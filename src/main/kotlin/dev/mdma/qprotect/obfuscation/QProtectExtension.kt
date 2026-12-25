@@ -22,7 +22,7 @@ abstract class QProtectExtension @Inject constructor(objects: ObjectFactory) {
         .convention("")
 
     val annotationsVersionFallback: Property<String> = objects.property(String::class.java)
-        .convention("2.0.0-beta7")
+        .convention("2.0.0")
 
     val relocations: MapProperty<String, String> =
         objects.mapProperty(String::class.java, String::class.java)

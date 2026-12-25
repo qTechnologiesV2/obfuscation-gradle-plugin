@@ -1,5 +1,6 @@
 package dev.mdma.qprotect.obfuscation
 
+import dev.mdma.qprotect.obfuscation.tasks.QProtectConvertConfigTask
 import dev.mdma.qprotect.obfuscation.tasks.QProtectCopyConfigTask
 import dev.mdma.qprotect.obfuscation.tasks.QProtectObfuscateTask
 import dev.mdma.qprotect.obfuscation.tasks.QProtectRelocateTask
@@ -27,12 +28,16 @@ class QProtect : Plugin<Project> {
         }
 
         val copyConfigTask = project.tasks.register("qprotectCopyConfig", QProtectCopyConfigTask::class.java) {
-            configFile.set(project.layout.file(extension.configPath.map { project.file(it) }))
+            configFile.set(project.layout.file(extension.configPath.map { jsonConfigFile(project.file(it)) }))
             dependenciesPath.set(tempDir.map { it.asFile.absolutePath.replace("\\", "/") + "/" })
             outputConfigFile.set(extension.configPath.flatMap { configPath ->
-                val fileName = project.file(configPath).name
+                val fileName = jsonConfigName(project.file(configPath).name)
                 tempDir.map { it.file(fileName) }
             })
+        }
+
+        project.afterEvaluate {
+            registerConvertConfigTaskIfNeeded(project, extension, copyConfigTask)
         }
 
         project.tasks.register("obfuscate", QProtectObfuscateTask::class.java) {
@@ -54,6 +59,55 @@ class QProtect : Plugin<Project> {
         project.tasks.named("clean") {
             dependsOn(cleanqProtectTask)
         }
+    }
+
+    private fun isTomlConfig(file: File): Boolean =
+        file.name.endsWith(".toml", ignoreCase = true)
+
+    private fun isJsonConfig(file: File): Boolean =
+        file.name.endsWith(".json", ignoreCase = true)
+
+    private fun jsonConfigName(fileName: String): String =
+        if (fileName.endsWith(".toml", ignoreCase = true)) {
+            fileName.dropLast(".toml".length) + ".json"
+        } else {
+            fileName
+        }
+
+    private fun jsonConfigFile(file: File): File =
+        if (isTomlConfig(file)) {
+            File(file.parentFile, jsonConfigName(file.name))
+        } else {
+            file
+        }
+
+    private fun registerConvertConfigTaskIfNeeded(
+        project: Project,
+        extension: QProtectExtension,
+        copyConfigTask: org.gradle.api.tasks.TaskProvider<QProtectCopyConfigTask>
+    ) {
+        if (!extension.configPath.isPresent) return
+
+        val sourceConfigFile = project.file(extension.configPath.get())
+        val isToml = isTomlConfig(sourceConfigFile)
+        if (!isToml && !isJsonConfig(sourceConfigFile)) return
+
+        val convertConfigTask = project.tasks.register(
+            "qprotectConvertConfig",
+            QProtectConvertConfigTask::class.java
+        ) {
+            configFile.set(project.layout.file(extension.configPath.map { project.file(it) }))
+            if (isToml) {
+                convertedConfigFile.set(
+                    project.layout.file(extension.configPath.map { jsonConfigFile(project.file(it)) })
+                )
+            }
+            qprotectJar.set(project.layout.file(extension.qprotectJarPath.map { project.file(it) }))
+            buildFiles.from(project.buildFile, project.rootProject.buildFile)
+            jvmArgs.set(extension.jvmArgs)
+        }
+
+        copyConfigTask.configure { dependsOn(convertConfigTask) }
     }
 
     private fun readVersionFromJar(jarFile: File): String? {
@@ -105,13 +159,13 @@ class QProtect : Plugin<Project> {
     }
 
     private fun addAnnotationDependency(project: Project, version: String) {
-        project.logger.info("Adding qProtect annotations dependency... version: $version")
+        project.logger.info("Adding qProtect API dependency... version: $version")
         project.repositories.maven {
-            url = project.uri("https://nexus.mdma.dev/repository/maven-releases/")
+            url = project.uri("https://nexus.mdma.dev/repository/maven-public/")
         }
         project.dependencies.add(
             "compileOnly",
-            "dev.mdma.qprotect:qprotect-annotations:$version"
+            "dev.mdma.qprotect:qprotect-api:$version"
         )
     }
 
