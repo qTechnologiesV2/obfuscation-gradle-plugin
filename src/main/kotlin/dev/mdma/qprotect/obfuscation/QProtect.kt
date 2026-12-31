@@ -20,33 +20,58 @@ class QProtect : Plugin<Project> {
             addAnnotationDependency(project, determineAnnotationsVersion(project, extension))
         }
 
+        val baseDir = project.layout.projectDirectory
         val tempDir = project.layout.buildDirectory.dir("qprotectTemp")
+        val qprotectFile = extension.qprotectJarPath.map { baseDir.file(it) }
+        val sourceConfig = extension.configPath.map { baseDir.file(it) }
+        val jsonConfig = extension.configPath.map { path ->
+            baseDir.file(if (path.endsWith(".toml", ignoreCase = true)) path.dropLast(5) + ".json" else path)
+        }
         val copyLibrariesTask = project.tasks.register("qprotectCopyLibraries", QProtectRelocateTask::class.java) {
             relocations.set(extension.relocations)
-            configurations.set(extension.configurations)
             outputDirectory.set(tempDir)
         }
 
         val copyConfigTask = project.tasks.register("qprotectCopyConfig", QProtectCopyConfigTask::class.java) {
-            configFile.set(project.layout.file(extension.configPath.map { jsonConfigFile(project.file(it)) }))
+            configFile.set(jsonConfig)
             dependenciesPath.set(tempDir.map { it.asFile.absolutePath.replace("\\", "/") + "/" })
-            outputConfigFile.set(extension.configPath.flatMap { configPath ->
-                val fileName = jsonConfigName(project.file(configPath).name)
-                tempDir.map { it.file(fileName) }
-            })
+            outputConfigFile.set(tempDir.zip(jsonConfig) { dir, file -> dir.file(file.asFile.name) })
         }
 
         project.afterEvaluate {
-            registerConvertConfigTaskIfNeeded(project, extension, copyConfigTask)
+            // Select configurations after the build script has set the extension. Gradle resolves
+            // the file collections lazily and tracks their producer tasks as dependencies.
+            copyLibrariesTask.configure {
+                for (name in extension.configurations.get()) {
+                    val configuration = project.configurations.findByName(name)
+                    if (configuration == null) {
+                        logger.warn("Configuration $name not found in project ${project.name}")
+                    } else {
+                        libraries.from(configuration)
+                    }
+                }
+            }
+
+            val suffix = sourceConfig.orNull?.asFile?.extension?.lowercase()
+            if (suffix == "toml" || suffix == "json") {
+                val convert = project.tasks.register("qprotectConvertConfig", QProtectConvertConfigTask::class.java) {
+                    configFile.set(sourceConfig)
+                    if (suffix == "toml") convertedConfigFile.set(jsonConfig)
+                    qprotectJar.set(qprotectFile)
+                    buildFiles.from(project.buildFile, project.rootProject.buildFile)
+                    jvmArgs.set(extension.jvmArgs)
+                }
+                copyConfigTask.configure { dependsOn(convert) }
+            }
         }
 
         project.tasks.register("obfuscate", QProtectObfuscateTask::class.java) {
             dependsOn(copyLibrariesTask, copyConfigTask)
 
-            qprotectJar.set(project.layout.file(extension.qprotectJarPath.map { project.file(it) }))
-            inputJar.set(project.layout.file(extension.jarPath.map { project.file(it) }))
+            qprotectJar.set(qprotectFile)
+            inputJar.set(extension.jarPath.map { baseDir.file(it) })
             configFile.set(copyConfigTask.flatMap { it.outputConfigFile })
-            outputJar.set(project.layout.file(extension.outputJarPath.map { project.file(it) }))
+            outputJar.set(extension.outputJarPath.map { baseDir.file(it) })
             jvmArgs.set(extension.jvmArgs)
         }
 
@@ -59,55 +84,6 @@ class QProtect : Plugin<Project> {
         project.tasks.named("clean") {
             dependsOn(cleanqProtectTask)
         }
-    }
-
-    private fun isTomlConfig(file: File): Boolean =
-        file.name.endsWith(".toml", ignoreCase = true)
-
-    private fun isJsonConfig(file: File): Boolean =
-        file.name.endsWith(".json", ignoreCase = true)
-
-    private fun jsonConfigName(fileName: String): String =
-        if (fileName.endsWith(".toml", ignoreCase = true)) {
-            fileName.dropLast(".toml".length) + ".json"
-        } else {
-            fileName
-        }
-
-    private fun jsonConfigFile(file: File): File =
-        if (isTomlConfig(file)) {
-            File(file.parentFile, jsonConfigName(file.name))
-        } else {
-            file
-        }
-
-    private fun registerConvertConfigTaskIfNeeded(
-        project: Project,
-        extension: QProtectExtension,
-        copyConfigTask: org.gradle.api.tasks.TaskProvider<QProtectCopyConfigTask>
-    ) {
-        if (!extension.configPath.isPresent) return
-
-        val sourceConfigFile = project.file(extension.configPath.get())
-        val isToml = isTomlConfig(sourceConfigFile)
-        if (!isToml && !isJsonConfig(sourceConfigFile)) return
-
-        val convertConfigTask = project.tasks.register(
-            "qprotectConvertConfig",
-            QProtectConvertConfigTask::class.java
-        ) {
-            configFile.set(project.layout.file(extension.configPath.map { project.file(it) }))
-            if (isToml) {
-                convertedConfigFile.set(
-                    project.layout.file(extension.configPath.map { jsonConfigFile(project.file(it)) })
-                )
-            }
-            qprotectJar.set(project.layout.file(extension.qprotectJarPath.map { project.file(it) }))
-            buildFiles.from(project.buildFile, project.rootProject.buildFile)
-            jvmArgs.set(extension.jvmArgs)
-        }
-
-        copyConfigTask.configure { dependsOn(convertConfigTask) }
     }
 
     private fun readVersionFromJar(jarFile: File): String? {

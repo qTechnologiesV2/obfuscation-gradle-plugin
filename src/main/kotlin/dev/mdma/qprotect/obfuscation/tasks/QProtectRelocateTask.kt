@@ -3,22 +3,25 @@ package dev.mdma.qprotect.obfuscation.tasks
 import me.lucko.jarrelocator.JarRelocator
 import me.lucko.jarrelocator.Relocation
 import org.gradle.api.DefaultTask
-import org.gradle.api.GradleException
+import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.GradleException
 import org.gradle.api.provider.MapProperty
-import org.gradle.api.provider.SetProperty
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
-import java.io.File
 
 abstract class QProtectRelocateTask : DefaultTask() {
 
     @get:Input
     abstract val relocations: MapProperty<String, String>
 
-    @get:Input
-    abstract val configurations: SetProperty<String>
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val libraries: ConfigurableFileCollection
 
     @get:OutputDirectory
     abstract val outputDirectory: DirectoryProperty
@@ -37,50 +40,21 @@ abstract class QProtectRelocateTask : DefaultTask() {
             Relocation(key, value)
         }
 
-        val processedFiles = mutableSetOf<File>()
-        val configNames = configurations.get()
-        logger.lifecycle("Searching configurations: ${configNames.toTypedArray().contentToString()}")
-
-        configNames.forEach { configName ->
-            val configuration = project.configurations.findByName(configName)
-            if (configuration == null) {
-                logger.warn("Configuration $configName not found in project ${project.name}. Found configurations: ${project.configurations.names}")
-                return@forEach
-            }
-
-            configuration.let { config ->
+        var processed = 0
+        for (file in libraries.files) {
+            if (!file.isFile || !file.name.endsWith(".jar")) continue
+            val target = outputDir.resolve(file.name)
+            if (relocationList.isEmpty()) {
+                file.copyTo(target, overwrite = true)
+            } else {
                 try {
-                    config.resolvedConfiguration
-                        .resolvedArtifacts
-                        .map { it.file }
-                        .forEach { file ->
-                            if (file !in processedFiles && file.isFile && file.name.endsWith(".jar")) {
-                                processedFiles.add(file)
-                                if (relocationList.isEmpty()) {
-                                    val targetFile = File(outputDir, file.name)
-                                    file.copyTo(targetFile, overwrite = true)
-                                    logger.lifecycle("Copied ${file.name} to ${targetFile.absolutePath} without relocations")
-                                } else {
-                                    try {
-                                        logger.info("Relocating: ${file.name}")
-                                        val relocator = JarRelocator(
-                                            file,
-                                            outputDir.resolve(file.name),
-                                            relocationList
-                                        )
-                                        relocator.run()
-                                    } catch (e: Exception) {
-                                        throw GradleException("Failed to relocate ${file.name}: ${e.message}", e)
-                                    }
-                                }
-                            }
-                        }
+                    JarRelocator(file, target, relocationList).run()
                 } catch (e: Exception) {
-                    logger.warn("Could not resolve configuration $configName: ${e.message}")
+                    throw GradleException("Failed to relocate ${file.name}: ${e.message}", e)
                 }
             }
+            processed++
         }
-
-        logger.lifecycle("Relocated ${processedFiles.size} artifacts")
+        logger.lifecycle("Processed $processed dependency jars")
     }
 }
