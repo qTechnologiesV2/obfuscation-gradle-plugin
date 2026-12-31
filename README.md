@@ -41,7 +41,7 @@ Add the plugin to your `build.gradle` or `build.gradle.kts`:
 ```kotlin
 plugins {
     id("java")
-    id("dev.mdma.qprotect.obfuscation") version "2.1.0"
+    id("dev.mdma.qprotect.obfuscation") version "2.1.1"
 }
 ```
 
@@ -49,7 +49,7 @@ plugins {
 ```groovy
 plugins {
     id 'java'
-    id 'dev.mdma.qprotect.obfuscation' version '2.1.0'
+    id 'dev.mdma.qprotect.obfuscation' version '2.1.1'
 }
 ```
 
